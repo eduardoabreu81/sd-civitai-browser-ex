@@ -173,7 +173,23 @@ def create_model_item(dl_url, model_filename, install_path, model_name, version_
     _dl_log.log_queued(item)
     return item
 
-def selected_to_queue(model_list, subfolder, download_start, create_json, current_html):
+def _unique_queue_filename(install_path, filename, version_name):
+    """Queue-aware wrapper around _api.unique_download_filename."""
+    queued = [os.path.join(str(it.get('install_path') or ''), str(it.get('model_filename') or ''))
+              for it in gl.download_queue]
+    return _api.unique_download_filename(install_path, filename, version_name, queued)
+
+
+def selected_to_queue(model_list, subfolder, download_start, create_json, current_html, extra_version_ids=None, extras_only=False):
+    """Enqueue models for download.
+
+    extra_version_ids: optional dict model_id (str) -> version ids ticked in the
+        panel's version checklist. For those models they replace the default
+        (newest) version and are queued as ADDITIONS: no retention, API filename,
+        and a version suffix when the name would clash with a queued or existing file.
+    extras_only: queue only the ticked versions (the panel already queued the one
+        it shows through download_start).
+    """
     global total_count, current_count
     if gl.download_queue:
         number = download_start
@@ -188,99 +204,113 @@ def selected_to_queue(model_list, subfolder, download_start, create_json, curren
     ## === ANXETY EDITs ===
     for model_string in model_list:
         model_name, model_id = _api.extract_model_info(model_string)
-        for item in gl.json_data['items']:
-            if int(item['id']) == int(model_id):
-                desc = item['description']
-                content_type = item['type']
-                version = item.get('modelVersions', [])[0]
-                version_name = version.get('name')
-                version_id = version.get('id')
-                output_basemodel = version.get('baseModel')
-                is_nsfw = is_model_nsfw(item)
-                creator = item.get('creator', {})
-                model_uploader = creator.get('username', 'Unknown')
-                files = version.get('files', [])
-                primary_file = next((file for file in files if file.get('primary', False)), None)
+        item_found = next((it for it in gl.json_data['items'] if int(it['id']) == int(model_id)), None)
+        if not item_found or not item_found.get('modelVersions'):
+            skipped_names.append(model_name)
+            continue
 
-                if primary_file:
-                    model_filename = _api.cleaned_name(primary_file.get('name'))
-                    model_sha256 = primary_file.get('hashes', {}).get('SHA256')
-                    dl_url = primary_file.get('downloadUrl')
-                else:
-                    model_filename = _api.cleaned_name(files[0].get('name'))
-                    model_sha256 = files[0].get('hashes', {}).get('SHA256')
-                    dl_url = files[0].get('downloadUrl')
-                break
+        desc = item_found['description']
+        content_type = item_found['type']
+        is_nsfw = is_model_nsfw(item_found)
+        creator = item_found.get('creator', {})
+        model_uploader = creator.get('username', 'Unknown')
+        versions_list = item_found.get('modelVersions', [])
+
+        wanted_extras = [str(x) for x in (extra_version_ids or {}).get(str(model_id), [])]
+        if extras_only or wanted_extras:
+            versions_to_queue = [(v, True) for v in versions_list if str(v.get('id')) in wanted_extras]
+        else:
+            versions_to_queue = [(versions_list[0], False)]
+        if not versions_to_queue:
+            skipped_names.append(model_name)
+            continue
 
         model_folder = _api.contenttype_folder(content_type, desc)
 
-        # Check if auto-organization is enabled
-        auto_organize = getattr(opts, 'civitai_neo_auto_organize', False)
-        # Detect wildcards by content_type OR by resolved folder path (double protection
-        # in case content_type is None or uses an unexpected casing/variant)
-        is_wildcard = (content_type == 'Wildcards') or ('wildcard' in str(model_folder).lower())
-        wildcard_by_base = getattr(opts, 'civitai_neo_wildcard_organize_by_base', False)
-        from_batch = True  # default: treat as batch (no manual subfolder)
+        for version, is_extra in versions_to_queue:
+            version_name = version.get('name')
+            version_id = version.get('id')
+            output_basemodel = version.get('baseModel')
+            files = version.get('files', [])
+            if not files:
+                skipped_names.append(f"{model_name} ({version_name})")
+                continue
+            primary_file = next((file for file in files if file.get('primary', False)), None) or files[0]
+            model_filename = _api.cleaned_name(primary_file.get('name'))
+            model_sha256 = primary_file.get('hashes', {}).get('SHA256')
+            dl_url = primary_file.get('downloadUrl')
 
-        if auto_organize and output_basemodel and (not is_wildcard or wildcard_by_base):
-            # Use auto-organization: determine folder from baseModel
-            from scripts.civitai_file_manage import normalize_base_model
-            base_folder = normalize_base_model(output_basemodel)
+            # Check if auto-organization is enabled
+            auto_organize = getattr(opts, 'civitai_neo_auto_organize', False)
+            # Detect wildcards by content_type OR by resolved folder path (double protection
+            # in case content_type is None or uses an unexpected casing/variant)
+            is_wildcard = (content_type == 'Wildcards') or ('wildcard' in str(model_folder).lower())
+            wildcard_by_base = getattr(opts, 'civitai_neo_wildcard_organize_by_base', False)
+            from_batch = True  # default: treat as batch (no manual subfolder)
 
-            if base_folder:
-                # Create subfolder path for organized download
-                if not base_folder.startswith(os.sep):
-                    base_folder = os.sep + base_folder
-                install_path = str(model_folder) + base_folder
-            else:
-                # No folder (user disabled "Other" folder and model is unrecognized)
-                install_path = str(model_folder)
-        else:
-            # Original behavior: use custom subfolders or default
-            default_subfolder = _api.sub_folder_value(content_type, desc)
-            if default_subfolder != 'None':
-                default_subfolder = _file.convertCustomFolder(default_subfolder, output_basemodel, is_nsfw, model_uploader, model_name, model_id, version_name, version_id)
+            if auto_organize and output_basemodel and (not is_wildcard or wildcard_by_base):
+                # Use auto-organization: determine folder from baseModel
+                from scripts.civitai_file_manage import normalize_base_model
+                base_folder = normalize_base_model(output_basemodel)
 
-            if subfolder and subfolder != 'None' and subfolder != 'Only available if the selected files are of the same model type':
-                from_batch = False
-                if platform.system() == 'Windows':
-                    subfolder = re.sub(r'[/:*?"<>|]', '', subfolder)
-
-                if not subfolder.startswith(os.sep):
-                    subfolder = os.sep + subfolder
-                install_path = str(model_folder) + subfolder
-            else:
-                from_batch = True
-                if default_subfolder != 'None':
-                    install_path = str(model_folder) + default_subfolder
+                if base_folder:
+                    # Create subfolder path for organized download
+                    if not base_folder.startswith(os.sep):
+                        base_folder = os.sep + base_folder
+                    install_path = str(model_folder) + base_folder
                 else:
+                    # No folder (user disabled "Other" folder and model is unrecognized)
                     install_path = str(model_folder)
+            else:
+                # Original behavior: use custom subfolders or default
+                default_subfolder = _api.sub_folder_value(content_type, desc)
+                if default_subfolder != 'None':
+                    default_subfolder = _file.convertCustomFolder(default_subfolder, output_basemodel, is_nsfw, model_uploader, model_name, model_id, version_name, version_id)
 
-        # Wildcards: place each download into its own subfolder
-        # (e.g. wildcards/emotion-pack/emotion-pack.txt)
-        # compatible with sd-dynamic-prompts __subfolder/name__ syntax
-        if is_wildcard and getattr(opts, 'civitai_neo_wildcard_own_folder', True):
-            safe_name = re.sub(r'[<>:"/\\|?*]', '', model_name).strip()
-            safe_name = re.sub(r'_{2,}', '_', safe_name)  # avoid __ delimiter collision with sd-dynamic-prompts
-            if safe_name:
-                install_path = os.path.join(install_path, safe_name)
+                if subfolder and subfolder != 'None' and subfolder != 'Only available if the selected files are of the same model type':
+                    from_batch = False
+                    if platform.system() == 'Windows':
+                        subfolder = re.sub(r'[/:*?"<>|]', '', subfolder)
 
-        # Look up old installed file path from gl.update_items for retention
-        # support when old and new filenames differ.
-        old_file_path = None
-        if gl.update_items:
-            for _upd in gl.update_items:
-                if _upd.get('model_id') == int(model_id):
-                    old_file_path = _upd.get('old_file', '') or None
-                    break
+                    if not subfolder.startswith(os.sep):
+                        subfolder = os.sep + subfolder
+                    install_path = str(model_folder) + subfolder
+                else:
+                    from_batch = True
+                    if default_subfolder != 'None':
+                        install_path = str(model_folder) + default_subfolder
+                    else:
+                        install_path = str(model_folder)
 
-        model_item = create_model_item(dl_url, model_filename, install_path, model_name, version_name, model_sha256, model_id, version_id, create_json, from_batch, old_file_path=old_file_path)
-        if model_item:
-            gl.download_queue.append(model_item)
-            total_count += 1
-        else:
-            skipped_names.append(model_name)
-            debug_print(f"Skipped model {model_name} ({model_id}) due to processing error")
+            # Wildcards: place each download into its own subfolder
+            # (e.g. wildcards/emotion-pack/emotion-pack.txt)
+            # compatible with sd-dynamic-prompts __subfolder/name__ syntax
+            if is_wildcard and getattr(opts, 'civitai_neo_wildcard_own_folder', True):
+                safe_name = re.sub(r'[<>:"/\\|?*]', '', model_name).strip()
+                safe_name = re.sub(r'_{2,}', '_', safe_name)  # avoid __ delimiter collision with sd-dynamic-prompts
+                if safe_name:
+                    install_path = os.path.join(install_path, safe_name)
+
+            old_file_path = None
+            if is_extra:
+                # A ticked version is an addition, never an update: keep whatever
+                # is installed and never overwrite a same-named file.
+                model_filename = _unique_queue_filename(install_path, model_filename, version_name)
+            elif gl.update_items:
+                # Look up old installed file path from gl.update_items for retention
+                # support when old and new filenames differ.
+                for _upd in gl.update_items:
+                    if _upd.get('model_id') == int(model_id):
+                        old_file_path = _upd.get('old_file', '') or None
+                        break
+
+            model_item = create_model_item(dl_url, model_filename, install_path, model_name, version_name, model_sha256, model_id, version_id, create_json, from_batch, old_file_path=old_file_path)
+            if model_item:
+                gl.download_queue.append(model_item)
+                total_count += 1
+            else:
+                skipped_names.append(f"{model_name} ({version_name})")
+                debug_print(f"Skipped model {model_name} ({model_id}) version {version_name} due to processing error")
 
     html = download_manager_html(current_html)
     if skipped_names:
@@ -431,10 +461,12 @@ def download_start(download_start, dl_url, model_filename, install_path, model_s
         for item in gl.json_data.get('items', []):
             if int(item['id']) == int(model_id):
                 for version in item.get('modelVersions', []):
-                    if version.get('name') == version_name:
+                    if version.get('name') == _api.strip_version_suffixes(version_name):
                         version_id = version.get('id')
                         break
                 break
+    # The download URL names the version exactly; prefer it over the label.
+    version_id = _api.version_id_from_download_url(dl_url) or version_id
     model_item = create_model_item(dl_url, model_filename, install_path, model_name, version_name, model_sha256, model_id, version_id, create_json)
 
     if model_item:
@@ -467,6 +499,44 @@ def download_start(download_start, dl_url, model_filename, install_path, model_s
         gr.update(value='<div style="min-height: 100px;"></div>'),  # Download Progress
         gr.update(value=html)  # Download Manager HTML
     )
+
+def download_with_extras(download_start_value, dl_url, model_filename, install_path, model_string, version_name, model_sha256, model_id, create_json, current_html, checked_labels=None):
+    """Download button of the Browser panel: download what the version checklist ticks.
+
+    The version shown in the dropdown goes through download_start exactly as before
+    when it is ticked; every other ticked version is queued as an addition. With
+    nothing ticked (or no checklist) the shown version is downloaded, as always.
+    """
+    if not checked_labels or not model_string:
+        return download_start(download_start_value, dl_url, model_filename, install_path, model_string,
+                              version_name, model_sha256, model_id, create_json, current_html)
+
+    model_name, mid = _api.extract_model_info(model_string)
+    item = next((it for it in (gl.json_data or {}).get('items', []) if int(it['id']) == int(mid)), None)
+    versions = (item or {}).get('modelVersions', [])
+    shown_name = _api.strip_version_suffixes(version_name)
+    shown_ticked = any(_api.strip_version_suffixes(label) == shown_name for label in checked_labels)
+    other_labels = [label for label in checked_labels if _api.strip_version_suffixes(label) != shown_name]
+    other_ids = _api.downloadable_version_ids(versions, other_labels)
+    gl.panel_extra_selections.pop(str(mid), None)
+
+    result = None
+    number, html = download_start_value, current_html
+    if shown_ticked:
+        result = download_start(download_start_value, dl_url, model_filename, install_path, model_string,
+                                version_name, model_sha256, model_id, create_json, current_html)
+        if isinstance(result[3], dict):
+            number = result[3].get('value', number)
+        if isinstance(result[5], dict):
+            html = result[5].get('value', html)
+    if not other_ids:
+        return result if result is not None else download_start(
+            download_start_value, dl_url, model_filename, install_path, model_string,
+            version_name, model_sha256, model_id, create_json, current_html)
+    return selected_to_queue(
+        json.dumps([f"{model_name} ({mid})"]), None, number, create_json, html,
+        extra_version_ids={str(mid): other_ids}, extras_only=True)
+
 
 def download_finish(model_filename, version, model_id):
     if model_id:
@@ -501,7 +571,8 @@ def download_finish(model_filename, version, model_id):
         gr.update(interactive=False, visible=False),  # Cancel All Button
         gr.update(interactive=Del, visible=Del),  # Delete Button
         gr.update(value='<div style="min-height: 0px;"></div>'),  # Download Progress
-        gr.update(value=version, choices=version_choices)  # Version Dropdown
+        gr.update(value=version, choices=version_choices),  # Version Dropdown
+        list(version_choices),  # Version choices state (refreshes the version checklist)
     )
 
 def download_cancel():
@@ -575,8 +646,16 @@ def download_file(url, file_path, install_path, model_id, progress=gr.Progress()
                 model_json = item.get('model_json', {})
                 items = model_json.get('items', [])
                 if items and 'modelVersions' in items[0]:
-                    version = items[0]['modelVersions'][0]
-                    if is_early_access(version):
+                    # Check the version actually queued, never modelVersions[0]: a
+                    # model can mix free and early-access versions. When it can't be
+                    # identified, skip the local check and let CivitAI decide.
+                    version = _api.find_queued_version(
+                        items[0]['modelVersions'],
+                        version_id=item.get('version_id'),
+                        dl_url=item.get('dl_url') or url,
+                        version_name=item.get('version_name'),
+                    )
+                    if version and is_early_access(version):
                         early_access = True
                 break
 

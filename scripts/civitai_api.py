@@ -47,8 +47,166 @@ def get_display_type(type_name):
 
 def is_early_access(version_data):
     """Check if the model is an early access"""
+    if not isinstance(version_data, dict):
+        return False
     avail = version_data.get('availability')
     return isinstance(avail, str) and avail == 'EarlyAccess'
+
+# Decorations appended to version names in the dropdown.
+VERSION_NAME_SUFFIXES = (' [Installed]', ' (Early Access)')
+
+def strip_version_suffixes(version_display):
+    """Recover the raw CivitAI version name from a decorated dropdown label."""
+    name = str(version_display or '')
+    changed = True
+    while changed:
+        changed = False
+        for suffix in VERSION_NAME_SUFFIXES:
+            if name.endswith(suffix):
+                name = name[:-len(suffix)]
+                changed = True
+    return name.strip()
+
+_DOWNLOAD_VERSION_ID_RE = re.compile(r'/api/download/models/(\d+)')
+
+def version_id_from_download_url(url):
+    """Return the model-version id embedded in a CivitAI download URL, or None."""
+    match = _DOWNLOAD_VERSION_ID_RE.search(str(url or ''))
+    return match.group(1) if match else None
+
+def find_queued_version(versions, version_id=None, dl_url=None, version_name=None):
+    """Find the version a queue item is actually downloading, or None.
+
+    Never guesses: a model can mix free and gated versions, so falling back to
+    `modelVersions[0]` would apply the newest version's gate to an older one.
+    Tries the explicit version id, the id in the download URL, then a version
+    name that matches exactly one version.
+    """
+    versions = [v for v in (versions or []) if isinstance(v, dict)]
+    for wanted in (version_id, version_id_from_download_url(dl_url)):
+        if wanted:
+            match = next((v for v in versions if str(v.get('id')) == str(wanted)), None)
+            if match:
+                return match
+    name = strip_version_suffixes(version_name)
+    if name:
+        named = [v for v in versions if v.get('name') == name]
+        if len(named) == 1:
+            return named[0]
+    return None
+
+def _base_filter_set(base_filter):
+    """Normalize a Browser base-model filter (str, list or None) to a lowercase set."""
+    if not base_filter:
+        return set()
+    values = base_filter if isinstance(base_filter, (list, tuple, set)) else [base_filter]
+    return {str(b).strip().lower() for b in values if b and str(b).strip()}
+
+def version_matches_base_filter(version_data, base_filter):
+    """True when no base filter is active, or the version's baseModel is in it."""
+    wanted = _base_filter_set(base_filter)
+    if not wanted:
+        return True
+    if not isinstance(version_data, dict):
+        return False
+    return (version_data.get('baseModel') or '').strip().lower() in wanted
+
+def count_page_versions(versions, base_filter=None):
+    """Count a model page's downloadable versions as (in_filter, other_bases).
+
+    Only versions with files that are not early access count. With no base
+    filter every version is `in_filter` and `other_bases` is 0.
+    """
+    in_filter = other = 0
+    for version in versions or []:
+        if not isinstance(version, dict) or not version.get('files') or is_early_access(version):
+            continue
+        if version_matches_base_filter(version, base_filter):
+            in_filter += 1
+        else:
+            other += 1
+    return in_filter, other
+
+def version_ids_for_display_names(versions, display_names):
+    """Map decorated version labels back to version ids (first name match wins)."""
+    ids = []
+    for label in display_names or []:
+        name = strip_version_suffixes(label)
+        match = next((v for v in versions or []
+                      if isinstance(v, dict) and v.get('name') == name), None)
+        if match and match.get('id') is not None and match['id'] not in ids:
+            ids.append(match['id'])
+    return ids
+
+def build_version_checklist(versions, display_choices, displayed, base_filter=None):
+    """The detail panel's version checklist: what gets downloaded.
+
+    Lists every version of the page inside the active base filter (the shown one
+    included) with the dropdown's labels. Only the shown version is ticked by
+    default, and only when it can be downloaded. Returns (choices, default, label).
+    """
+    choices = []
+    default = []
+    other_bases = 0
+    displayed_label = str(displayed or '')
+    for label in display_choices or []:
+        name = strip_version_suffixes(label)
+        version = next((v for v in versions or []
+                        if isinstance(v, dict) and v.get('name') == name), None)
+        if not version or not version.get('files'):
+            continue
+        if not version_matches_base_filter(version, base_filter):
+            other_bases += 1
+            continue
+        if label in choices:
+            continue
+        choices.append(label)
+        if (label == displayed_label and '[Installed]' not in str(label)
+                and not is_early_access(version)):
+            default.append(label)
+
+    label_text = f'Versions to download ({len(choices)} on this page'
+    if other_bases:
+        label_text += f', +{other_bases} in other base models'
+    label_text += '):'
+    return choices, default, label_text
+
+def downloadable_version_ids(versions, labels):
+    """Version ids for checklist labels that can be queued (not installed, not gated)."""
+    ids = []
+    for label in labels or []:
+        if '[Installed]' in str(label):
+            continue
+        for vid in version_ids_for_display_names(versions, [label]):
+            version = next((v for v in versions or []
+                            if isinstance(v, dict) and v.get('id') == vid), None)
+            if version is not None and not is_early_access(version) and vid not in ids:
+                ids.append(vid)
+    return ids
+
+def unique_download_filename(install_path, filename, version_name, queued_paths=(), exists=None):
+    """Return a filename that collides with neither a queued download nor a file on disk.
+
+    Two versions of one model often share a filename. Adding a second one must
+    not replace the first, so on a clash the version name is appended, then _2, _3.
+    """
+    exists = exists or os.path.exists
+    queued = {os.path.normcase(os.path.normpath(str(q))) for q in queued_paths or ()}
+
+    def taken(name):
+        path = os.path.join(str(install_path), name)
+        return exists(path) or os.path.normcase(os.path.normpath(path)) in queued
+
+    if not taken(filename):
+        return filename
+    stem, ext = os.path.splitext(filename)
+    suffix = cleaned_name(str(version_name or '').strip()) or 'v'
+    candidate = f"{stem}_{suffix}{ext}"
+    n = 2
+    while taken(candidate):
+        candidate = f"{stem}_{suffix}_{n}{ext}"
+        n += 1
+    return candidate
 
 
 def get_civitai_domain():
@@ -361,7 +519,7 @@ def update_mode_page_html(content_type_filter, base_filter, tile_count, current_
             current_page > 1, current_page < total_pages)
 
 
-def model_list_html(json_data):
+def model_list_html(json_data, base_filter=None):
     def filter_versions(item, hide_early_access, current_time):
         """Filter model versions based on file presence and early access status"""
         versions = []
@@ -572,13 +730,24 @@ def model_list_html(json_data):
         else:
             nsfw_badge = ''
 
+        # Versions Badge — the page holds more than one downloadable version inside
+        # the active base-model filter; Download only takes the ticked ones.
+        versions_badge = ''
+        if getattr(opts, 'civitai_ex_show_versions_badge', True):
+            in_filter, other_bases = count_page_versions(item.get('modelVersions'), base_filter)
+            if in_filter > 1:
+                tip = f'{in_filter} downloadable versions on this page'
+                if other_bases:
+                    tip += f' (+{other_bases} in other base models)'
+                versions_badge = f'<div class="versions-badge" title="{tip}">{in_filter} versions</div>'
+
         # ModelCard HTML (Header)
         card_html = (
             f'<figure class="civmodelcard {nsfw_class} {early_access_class} {installstatus}{fav_class}" '
             f'base-model="{base_model}" date="{date}" data-creator="{escape(model_uploader_card)}" '
             f'onclick="select_model(\'{model_string}\', event)">'
             f'<div class="card-header">'
-            f'<div class="badges-container">{model_type_badge}{nsfw_badge}</div>'
+            f'<div class="badges-container">{model_type_badge}{versions_badge}{nsfw_badge}</div>'
         )
 
         # Show delete button for up-to-date installed models;
@@ -912,7 +1081,7 @@ def initial_model_page(content_type=None, sort_type=None, period_type=None, use_
                     model_list.append(f"{item['name']} ({item['id']})")
 
             max_page = max(gl.url_list.keys())
-            HTML = model_list_html(gl.json_data)
+            HTML = model_list_html(gl.json_data, base_filter=base_filter)
 
     return (
         gr.update(choices=model_list, value='', interactive=True),     # Model List
@@ -967,7 +1136,7 @@ def next_model_page(content_type, sort_type, period_type, use_search_term, searc
                 model_list.append(f"{item['name']} ({item['id']})")
 
         max_page = max(gl.url_list.keys())
-        HTML = model_list_html(gl.json_data)
+        HTML = model_list_html(gl.json_data, base_filter=base_filter)
 
     return (
         gr.update(choices=model_list, value='', interactive=True),  # Model List
