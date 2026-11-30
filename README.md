@@ -30,39 +30,26 @@ Browse, download, and manage your CivitAI models directly inside the WebUI — w
 
 ## 🆕 What's New
 
-### v0.4.3-ex — Correct Install Paths
+### v0.5.0-ex — Multi-Version Pages
 
-- **LoCon and DoRA follow the LoRA default subfolder** — they share the LoRA folder, but used to ignore its default-subfolder setting.
-- **No raw placeholders when you switch files** — picking another file of a model no longer shows `{BASEMODEL}`/`{AUTHOR}` literally in the install path.
-- **Odd version names saved correctly** — names such as `v1.5?` no longer leave characters Windows rejects in the filename, and trailing dots no longer make the saved path differ from the one on disk.
-- **Auto-organize survives a file switch** — with auto-organization on, picking another file of a model you have not installed keeps its base-model folder (e.g. `Lora/SDXL/`) instead of falling back to the type root. Wildcards now show the same folder in the panel as the one they are actually downloaded to.
-- **Aria2 stays off when you turn it off** — with **Download models using Aria2** turned off in the settings, the Aria2 RPC server is no longer started with the WebUI; downloads use the built-in downloader.
+- **See when a page holds more than one version** — creators often publish several models or variants on one page (poses, faces, outfits, or one LoRA per base model). Cards now show an **N versions** badge when the page has more than one downloadable version inside your base-model filter (turn it off with **Show a "N versions" badge**).
+- **Pick exactly which versions to download** — the model panel lists every version of the page under **Versions to download**, with `[Installed]` and `(Early Access)` marked. **Download model** queues what you tick: the version shown in the panel as before, the others as additions that never replace anything you have. Ticking another version also brings the Download button back when the shown one is already installed.
+- **Bulk downloads follow your picks** — versions ticked in the panel are remembered per model, and **Download all selected** queues them instead of the newest version.
+- **Same-named versions never overwrite each other** — when two versions of a model share a filename, the extra one is saved with the version name appended instead of replacing the first.
+- **Early-access check looks at the version you picked** — a download no longer takes the early-access status of the model's newest version; it checks the version actually queued.
 
-Thanks to [kumapo0313](https://github.com/kumapo0313) for the first three fixes and to [LastStardaughter](https://github.com/LastStardaughter) for the Aria2 fix.
-
-### v0.4.2-ex — Download Fix
-
-- **Fixed broken single and multi downloads** — `create_model_item` was missing the `version_id` parameter, causing downloads to fail silently. The parameter is now accepted and correctly resolved from model metadata before enqueuing.
-
-### v0.4.1-ex — Exact Search Fix
-
-- **Exact search fixed** — exact search (quoted term) now only applies to **Model name** queries. Previously it was incorrectly applied to Tag and User name searches, causing the CivitAI API to return no results.
-
-### v0.4.0-ex — Download Reliability & Update Mode Improvements
-
-- **Faster batch downloads** — the queue now processes multiple items in a single internal loop, eliminating delays between downloads caused by Gradio event round-trips.
-- **Smarter integrity checks** — if a downloaded file fails SHA256 verification, the extension automatically re-queries the CivitAI API to detect silent file updates by the author. If the hash matches the new API value, the file is accepted and metadata is updated instead of failing.
-- **Defensive hash search** — searching by SHA256 that returns unexpected response structures no longer crashes; the code safely handles lists and missing fields.
-- **Update Mode isolation** — when loading outdated models into the Browser, Refresh and page-slider triggers no longer pull the Browser tab's filters into the Update Mode view. Update Mode state is now fully isolated.
-- **Outdated list sorted by recency** — the update list is now ordered by file modification time (newest first), making it easier to prioritize which models to update first.
-- **SHA256 verification speed-up** — post-download hash check now uses an 8 MB read buffer instead of 1 MB.
-- **Re-trigger protection** — fixed a race condition where the Queue Trigger could fire twice for the same download, causing duplicate processing.
-- **Better card sync** — card status updates are now queued when the user is on another tab and applied automatically when they return to the Browser tab.
-- **More stable observers** — MutationObservers now target `document.documentElement` instead of `document.body`, preventing rare crashes during early DOM initialization.
+Earlier releases are in the [Changelog](#-changelog).
 
 ---
 
 ## 📖 Changelog
+
+### v0.5.0-ex — Multi-Version Pages
+- Cards: `N versions` badge (`count_page_versions`), counting versions with files that are not early access inside the active base filter; setting `civitai_ex_show_versions_badge`.
+- Model panel: `Versions to download` checkbox group (`build_version_checklist`) listing every version inside the base filter; the shown free version starts ticked.
+- `download_with_extras`: the shown version goes through `download_start` when ticked, other ticks through `selected_to_queue(extra_version_ids=…, extras_only=True)`; installed and early-access ticks are skipped.
+- `selected_to_queue` loops over a per-model version list; ticks remembered in `gl.panel_extra_selections` replace the newest version in Download all selected. Added versions skip retention and get `unique_download_filename` on clashes.
+- `download_file` checks early access on the queued version (`find_queued_version`: version id → id in the download URL → unique version name) instead of `modelVersions[0]`; `download_start` takes the version id from the download URL.
 
 ### v0.4.3-ex — Correct Install Paths
 - `sub_folder_value`, `update_model_info` and `update_file_info` treat LoCon and DoRA as LoRA (`LORA_CONTENT_TYPES`) — contributed by kumapo0313.
@@ -162,10 +149,13 @@ Thanks to [kumapo0313](https://github.com/kumapo0313) for the first three fixes 
 
 ### v0.4.2-ex — Download Fix *(complete)* ✅
 
-### v0.4.3-ex — Correct Install Paths *(current)*
+### v0.4.3-ex — Correct Install Paths *(complete)* ✅
 - LoCon/DoRA default subfolder, placeholder and filename fixes, auto-organize on file switch, Aria2 off when disabled
 
-### v0.5.0-ex — Extended Features *(planned)*
+### v0.5.0-ex — Multi-Version Pages *(current)*
+- Versions badge on cards, "Versions to download" checklist in the panel, bulk downloads that honor it, per-version early-access check
+
+### v0.6.0-ex — Extended Features *(planned)*
 - Saved search presets
 - Favorites in creator/user search
 - Additional browser quality-of-life improvements
@@ -191,6 +181,7 @@ Thanks to [kumapo0313](https://github.com/kumapo0313) for the first three fixes 
 ### 📥 Download
 
 - Download any model, version, and file in one click
+- Pages with several versions are flagged on the card, and you tick which ones to download
 - Aria2 high-speed multi-connection downloads
 - Download queue — multiple downloads run in sequence without blocking the UI
 - Queue persistence — restore banner after browser disconnect; re-queue everything with one click
