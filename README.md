@@ -7,6 +7,7 @@
 <div align="center">
 
 [![Forge Classic / A1111](https://img.shields.io/badge/Gradio-3.41.2-orange)](https://gradio.app/)
+[![Version](https://img.shields.io/badge/Version-0.5.0--ex-brightgreen)](https://github.com/eduardoabreu81/sd-civitai-browser-ex/releases)
 [![License](https://img.shields.io/badge/License-MIT-green.svg)](LICENSE)
 
 > **Extension for [A1111](https://github.com/AUTOMATIC1111/stable-diffusion-webui) and [Forge Classic](https://github.com/Haoming02/sd-webui-forge-classic/)**
