@@ -22,7 +22,6 @@ Browse, download, and manage your CivitAI models directly inside the WebUI — w
 
 - [What's New](#-whats-new)
 - [Changelog](#-changelog)
-- [Roadmap](#️-roadmap)
 - [Features](#-features)
 - [Installation](#-installation)
 - [Credits](#-credits)
@@ -125,47 +124,6 @@ Earlier releases are in the [Changelog](#-changelog).
 ### v0.1.0-ex
 - Native Gradio 3.x compatibility
 - Initial EX baseline for A1111 / Forge Classic
-
----
-
-## 🗺️ Roadmap
-
-### v0.1.0-ex — Gradio 3 Port *(complete)* ✅
-
-### v0.2.0-ex — Stability & Feature Sync *(complete)* ✅
-
-### v0.2.1-ex — Wildcard Improvements *(complete)* ✅
-
-### v0.2.2-ex — Startup Crash Fix *(complete)* ✅
-
-### v0.2.3-ex — Per-group Trigger Word Rows *(complete)* ✅
-
-### v0.2.4-ex — Trigger Word Consolidation *(complete)* ✅
-
-### v0.3.0-ex — CivitAI Domain Support *(complete)* ✅
-
-### v0.4.0-ex — Download Reliability & Update Mode Improvements *(complete)* ✅
-
-### v0.4.1-ex — Exact Search Fix *(complete)* ✅
-
-### v0.4.2-ex — Download Fix *(complete)* ✅
-
-### v0.4.3-ex — Correct Install Paths *(complete)* ✅
-- LoCon/DoRA default subfolder, placeholder and filename fixes, auto-organize on file switch, Aria2 off when disabled
-
-### v0.5.0-ex — Multi-Version Pages *(current)*
-- Versions badge on cards, "Versions to download" checklist in the panel, bulk downloads that honor it, per-version early-access check
-
-### v0.6.0-ex — Extended Features *(planned)*
-- Saved search presets
-- Favorites in creator/user search
-- Additional browser quality-of-life improvements
-- **Organization by Tag — Phase 1**: save CivitAI tags to `.json` sidecar; editable user-tags field in model panel for manual assignment
-- **Organization by Tag — Phase 2**: in Manage tab, pick "anchor" tags → models with that tag sort into `<type>/<tag>/` subfolders (independent of base-model organization)
-
-### v1.0.0-ex — First Stable Release *(planned)*
-- All known issues resolved
-- Full A1111/Forge Classic compatibility guarantee
 
 ---
 
