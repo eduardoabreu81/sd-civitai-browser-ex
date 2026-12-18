@@ -7,7 +7,7 @@
 <div align="center">
 
 [![Forge Classic / A1111](https://img.shields.io/badge/Gradio-3.41.2-orange)](https://gradio.app/)
-[![Version](https://img.shields.io/badge/Version-0.5.0--ex-brightgreen)](https://github.com/eduardoabreu81/sd-civitai-browser-ex/releases)
+[![Version](https://img.shields.io/badge/Version-0.5.1--ex-brightgreen)](https://github.com/eduardoabreu81/sd-civitai-browser-ex/releases)
 [![License](https://img.shields.io/badge/License-MIT-green.svg)](LICENSE)
 
 > **Extension for [A1111](https://github.com/AUTOMATIC1111/stable-diffusion-webui) and [Forge Classic](https://github.com/Haoming02/sd-webui-forge-classic/)**
@@ -30,6 +30,10 @@ Browse, download, and manage your CivitAI models directly inside the WebUI — w
 
 ## 🆕 What's New
 
+### v0.5.1-ex — Same-Format Files Told Apart
+
+- **Files of one version are told apart** - when a version ships several files with the same format, precision and size (two training epochs, for example), the File dropdown now leads with each file name, like `model-10.safetensors (SafeTensor bf16, 138.43 MB)`. Picking another file now updates the file name, download link and hash; before, every file had the same label and the second one could not be chosen.
+
 ### v0.5.0-ex — Multi-Version Pages
 
 - **See when a page holds more than one version** — creators often publish several models or variants on one page (poses, faces, outfits, or one LoRA per base model). Cards now show an **N versions** badge when the page has more than one downloadable version inside your base-model filter (turn it off with **Show a "N versions" badge**).
@@ -43,6 +47,10 @@ Earlier releases are in the [Changelog](#-changelog).
 ---
 
 ## 📖 Changelog
+
+### v0.5.1-ex — Same-Format Files Told Apart
+- File dropdown labels come from `file_choice_labels`: `<file name> (<size> <format> <fp>, <size>)`, leaving out unknown parts, with ` #N` on exact duplicates. `update_file_info` finds the picked file with `find_file_by_label` instead of comparing a label rebuilt from format, precision and size, which matched the first of several same-format files.
+- A version without a primary file preselects its first file in the dropdown.
 
 ### v0.5.0-ex — Multi-Version Pages
 - Cards: `N versions` badge (`count_page_versions`), counting versions with files that are not early access inside the active base filter; setting `civitai_ex_show_versions_badge`.
