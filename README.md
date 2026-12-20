@@ -7,7 +7,7 @@
 <div align="center">
 
 [![Forge Classic / A1111](https://img.shields.io/badge/Gradio-3.41.2-orange)](https://gradio.app/)
-[![Version](https://img.shields.io/badge/Version-0.5.1--ex-brightgreen)](https://github.com/eduardoabreu81/sd-civitai-browser-ex/releases)
+[![Version](https://img.shields.io/badge/Version-0.5.2--ex-brightgreen)](https://github.com/eduardoabreu81/sd-civitai-browser-ex/releases)
 [![License](https://img.shields.io/badge/License-MIT-green.svg)](LICENSE)
 
 > **Extension for [A1111](https://github.com/AUTOMATIC1111/stable-diffusion-webui) and [Forge Classic](https://github.com/Haoming02/sd-webui-forge-classic/)**
@@ -30,6 +30,11 @@ Browse, download, and manage your CivitAI models directly inside the WebUI — w
 
 ## 🆕 What's New
 
+### v0.5.2-ex — Prompts From ComfyUI Images
+
+- **Prompts for ComfyUI sample images** - some sample images made in ComfyUI reach CivitAI without a prompt in their details (only the negative, or nothing), so the card showed no prompt. The browser now reads the prompt back from the ComfyUI workflow saved with the image, so those cards show it, and clicking it sends it to txt2img. A prompt that came from a prompt file, a random wildcard or another source outside the workflow is left blank instead of guessed, and prompts the image already had on CivitAI are never replaced.
+- **Clicking Negative Prompt, CFG Scale or Clip Skip works** - clicking one of these lines of a sample image now sends it to txt2img as that field. Before, the value was pasted on its own, without its name.
+
 ### v0.5.1-ex — Same-Format Files Told Apart
 
 - **Files of one version are told apart** - when a version ships several files with the same format, precision and size (two training epochs, for example), the File dropdown now leads with each file name, like `model-10.safetensors (SafeTensor bf16, 138.43 MB)`. Picking another file now updates the file name, download link and hash; before, every file had the same label and the second one could not be chosen.
@@ -47,6 +52,10 @@ Earlier releases are in the [Changelog](#-changelog).
 ---
 
 ## 📖 Changelog
+
+### v0.5.2-ex — Prompts From ComfyUI Images
+- Sample images: a missing `prompt` / `negativePrompt` is recovered from the ComfyUI graph in `meta.comfy` (`comfy_meta.fill_prompts_from_comfy`), walking from the sampler to the text-encode node through conditioning and string nodes. Text read at run time (prompt files, wildcards, prompt builders) is left blank; the editor `workflow` widgets are never used. The big Send to txt2img button still depends on CivitAI's own prompt, since it reads the image's embedded params.
+- `metaToTxt2Img` matches the row label without case, so the `Negative Prompt`, `CFG Scale` and `Clip Skip` rows are no longer pasted as a bare value.
 
 ### v0.5.1-ex — Same-Format Files Told Apart
 - File dropdown labels come from `file_choice_labels`: `<file name> (<size> <format> <fp>, <size>)`, leaving out unknown parts, with ` #N` on exact duplicates. `update_file_info` finds the picked file with `find_file_by_label` instead of comparing a label rebuilt from format, precision and size, which matched the first of several same-format files.
