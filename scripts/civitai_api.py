@@ -23,6 +23,7 @@ import scripts.civitai_download as _download
 import scripts.civitai_file_manage as _file
 import scripts.civitai_global as gl
 from scripts.civitai_global import print, debug_print
+from scripts.comfy_meta import fill_prompts_from_comfy
 
 # LoCon and DoRA share the LoRA folder and its settings.
 LORA_CONTENT_TYPES = frozenset({'LORA', 'LoCon', 'DoRA'})
@@ -1536,7 +1537,11 @@ def update_model_info(model_string=None, model_version=None, only_html=False, in
                 if isinstance(api_version, dict) and 'images' in api_version:
                     for idx, pic in enumerate(api_version['images']):
                         index = f"preview_{idx}" if from_preview else idx
-                        prompt_dict = pic.get('meta', {}) or {}
+                        api_meta = pic.get('meta', {}) or {}
+                        # ComfyUI images whose prompt comes from a string node, a
+                        # concat or a conditioning chain have no 'prompt' in the meta:
+                        # recover it from the graph so the card shows it.
+                        prompt_dict = fill_prompts_from_comfy(api_meta)
                         image_url = re.sub(r'/width=\d+', f"/width={pic.get('width', '')}", pic['url'])
                         is_video = pic.get('type') == 'video'
 
@@ -1557,7 +1562,11 @@ def update_model_info(model_string=None, model_version=None, only_html=False, in
                             img_html += (
                                 f'<img class="preview-media" data-sampleimg="true" src="{image_url}" alt="Model preview" onclick="openImageViewer(\'{escape(image_url)}\', \'image\')">'
                             )
-                            meta_button = bool(prompt_dict.get('prompt'))
+                            # The button reads the image's embedded params, which a
+                            # ComfyUI image does not have in A1111 form: keep it for
+                            # images whose prompt CivitAI itself parsed. A recovered
+                            # prompt is still sent by clicking its row.
+                            meta_button = bool(api_meta.get('prompt'))
 
                         if meta_button:
                             img_html += (
